@@ -3,6 +3,8 @@ import {createServer} from 'node:http'
 import {cp,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import {existsSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {premiumFeatures,signLicense} from '../shared/license.mjs'
 import {chromium} from '@playwright/test'
 
 const temp=await mkdtemp('/tmp/webfreedom-browser-')
@@ -10,14 +12,26 @@ const fixtureBody=`<style>article,*{user-select:none} body{font:16px system-ui;m
   <article><h1>Field notes on urban gardens</h1><p id="sample" oncontextmenu="return false" oncopy="return false" onpaste="return false">Mint, basil, and thyme thrive in containers.</p></article>
   <form><input type="password" value="secret-value"><textarea>private form text</textarea></form>
   <script>for(const type of ['contextmenu','selectstart','copy','cut','paste','dragstart']) document.addEventListener(type,e=>e.preventDefault())</script>`
+const providerCalls=[]
 const server=createServer((req,res)=>{
+  if(req.url==='/api/chat'){
+    let body=''
+    req.on('data',chunk=>{body+=chunk})
+    req.on('end',()=>{
+      providerCalls.push(JSON.parse(body))
+      res.setHeader('Content-Type','application/json')
+      if(providerCalls.at(-1).model==='invalid-fixture'){res.statusCode=401;res.end('{}');return}
+      res.end(JSON.stringify({message:{content:'Local AI fixture response'},prompt_eval_count:9,eval_count:5}))
+    })
+    return
+  }
   res.setHeader('Content-Type','text/html; charset=utf-8')
   res.end('<!doctype html><html><head><title>Urban gardens · Field Notes</title></head><body>'+fixtureBody+(req.url==='/frame'?'':'<iframe title="Authorized iframe" src="/frame"></iframe>')+'</body></html>')
 })
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 const origin='http://127.0.0.1:'+server.address().port
 const match='http://127.0.0.1/*'
-let context
+let context,worker
 let passed=0
 const expect=async(label,fn)=>{
   try{await fn();passed++;console.log('✓ '+label)}catch(error){console.error('✗ '+label);throw error}
@@ -65,8 +79,9 @@ const go=async(page,view)=>{
 
 try{
   const release=resolve('dist/extension')
+  if(process.env.WF_MIGRATION_ONLY!=='1') {
   context=await launch(release,join(temp,'fresh'))
-  let worker=await workerOf(context)
+  worker=await workerOf(context)
   await expect('release installs and requests no website access on installation',async()=>{
     assert.equal(await worker.evaluate(match=>chrome.permissions.contains({origins:[match]}),match),false)
     assert.equal(await worker.evaluate(()=>chrome.runtime.getManifest().side_panel.default_path),'index.html')
@@ -77,12 +92,36 @@ try{
     const ui=await bootUi(context,worker,null)
     await ui.getByRole('heading',{name:'Make the web work for you.'}).waitFor()
   })
+  await expect('factory reset erases locally seeded data in a clean release profile',async()=>{
+    const ui=await bootUi(context,worker,null)
+    await go(ui,'Notes & Clipper')
+    await ui.getByLabel('Title',{exact:true}).fill('Reset fixture')
+    await ui.getByLabel('Write a note…',{exact:true}).fill('Delete me locally')
+    await click(ui,'Save note')
+    await ui.getByText('Reset fixture',{exact:true}).waitFor()
+    await go(ui,'Privacy and Security')
+    await ui.getByLabel('Reset confirmation',{exact:true}).fill('RESET')
+    await click(ui,'Factory reset')
+    await ui.getByRole('status').getByText('Local data cleared.',{exact:true}).waitFor()
+    assert.equal(await worker.evaluate(async()=> (await chrome.storage.local.get('timer')).timer),undefined)
+    await go(ui,'Notes & Clipper')
+    await ui.getByText('No matching notes.',{exact:true}).waitFor()
+  })
   await context.close();context=null
   const harness=join(temp,'fixture-build')
   await cp(release,harness,{recursive:true})
   const manifest=JSON.parse(await readFile(join(harness,'manifest.json'),'utf8'))
   manifest.host_permissions=[match]
   await writeFile(join(harness,'manifest.json'),JSON.stringify(manifest))
+  const signing=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify'])
+  const publicKey=await crypto.subtle.exportKey('jwk',signing.publicKey)
+  await writeFile(join(harness,'publisher.json'),JSON.stringify({publicKey,pricing:{}}))
+  const issue=async(payload={})=>{
+    const now=Date.now()
+    return signLicense({id:crypto.randomUUID(),version:1,plan:'monthly',issuedAt:now-6000,expiresAt:now+86_400_000,
+      features:[...premiumFeatures],...payload},signing.privateKey)
+  }
+  const upload=async(page,label,data,basename='fixture.json')=>page.getByLabel(label,{exact:true}).setInputFiles({name:basename,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))})
   const profile=join(temp,'authorized')
   context=await launch(harness,profile)
   worker=await workerOf(context)
@@ -164,7 +203,7 @@ try{
     await go(ui,'Clipboard')
     await ui.getByRole('textbox',{name:'Clipboard entry'}).fill('Clipboard fixture text')
     await click(ui,'Save entry')
-    await ui.getByText('Clipboard fixture text',{exact:true}).waitFor()
+    await ui.getByRole('article').getByText('Clipboard fixture text',{exact:true}).waitFor()
     await click(ui,'Copy')
     await ui.getByRole('status').getByText('Copied to clipboard.').waitFor()
   })
@@ -207,6 +246,94 @@ try{
     await go(persisted,'Notes & Clipper')
     await persisted.getByText('Garden research',{exact:true}).waitFor()
     await persisted.getByText('Urban gardens · Field Notes',{exact:true}).waitFor()
+  })
+  await expect('signed licenses, tampering, expiration, local tools, and BYOK error paths',async()=>{
+    const active=await bootUi(context,worker,context.pages().find(page=>page.url()===origin+'/'))
+    await go(active,'License Management')
+    const valid=await issue()
+    await upload(active,'Choose license file',{...valid,signature:'A'.repeat(86)})
+    await click(active,'Import license')
+    await active.getByRole('status').getByText('The file or signature is invalid for this publisher.').waitFor()
+    await upload(active,'Choose license file',await issue({issuedAt:Date.now()-80_000,expiresAt:Date.now()-30_000}))
+    await click(active,'Import license')
+    await active.getByRole('status').getByText('The signed license has expired.').waitFor()
+    const limited=await issue({features:['notes']})
+    await upload(active,'Choose license file',limited)
+    await click(active,'Import license')
+    await active.getByText('License verified offline.',{exact:true}).waitFor()
+    await go(active,'Document Comparison')
+    await active.getByText('Included with Pro',{exact:true}).waitFor()
+    await go(active,'License Management')
+    await upload(active,'Choose license file',valid)
+    await click(active,'Import license')
+    await wait(async()=> (await worker.evaluate(async()=> (await chrome.storage.local.get('licenseEnvelope')).licenseEnvelope))?.signature===valid.signature)
+    await go(active,'Document Comparison')
+    await active.getByLabel('Document A',{exact:true}).fill('Shared\nOnly first')
+    await active.getByLabel('Document B',{exact:true}).fill('Shared\nOnly second')
+    await click(active,'Compare locally')
+    await active.locator('.output').getByText('Only first',{exact:false}).waitFor()
+    await go(active,'AI Settings')
+    await active.getByLabel('Provider',{exact:true}).selectOption('ollama')
+    await active.getByLabel('API endpoint',{exact:true}).fill(origin)
+    await active.getByLabel('Model',{exact:true}).fill('invalid-fixture')
+    if(!(await active.getByRole('button',{name:'Provider access granted',exact:true}).count())){
+      const allow=active.getByRole('button',{name:'Allow provider access',exact:true})
+      if(await allow.isEnabled())await allow.click()
+    }
+    await click(active,'Save AI settings')
+    await wait(()=>active.getByRole('button',{name:'Test connection',exact:true}).isEnabled())
+    await click(active,'Test connection')
+    await active.getByRole('status').getByText('Authentication failed.',{exact:false}).waitFor()
+    await active.getByLabel('Model',{exact:true}).fill('valid-fixture')
+    await click(active,'Save AI settings')
+    await wait(()=>active.getByRole('button',{name:'Test connection',exact:true}).isEnabled())
+    await click(active,'Test connection')
+    await active.getByRole('status').getByText('Provider connection verified.',{exact:true}).waitFor()
+    assert.equal(providerCalls.length,2)
+    await go(active,'AI Assistant')
+    await active.getByLabel('Assistant input',{exact:true}).fill('Authorized research note')
+    assert(await active.getByRole('button',{name:'Run assistant',exact:true}).isDisabled())
+    assert.equal(providerCalls.length,2)
+    await active.getByRole('checkbox',{name:/I agree to send/}).check()
+    await click(active,'Run assistant')
+    await active.getByText('Local AI fixture response',{exact:true}).waitFor()
+    assert.equal(providerCalls.length,3)
+  })
+  await expect('plain and encrypted backups, duplicate skipping, storage categories, and draft saving',async()=>{
+    const active=await bootUi(context,worker,context.pages().find(page=>page.url()===origin+'/'))
+    await go(active,'Notes & Clipper')
+    await active.getByLabel('Title',{exact:true}).fill('Unsubmitted draft')
+    await active.getByLabel('Write a note…',{exact:true}).fill('Autosaved draft text')
+    await go(active,'Backup and Restore')
+    await go(active,'Notes & Clipper')
+    await wait(async()=>await active.getByLabel('Write a note…',{exact:true}).inputValue()==='Autosaved draft text')
+    await go(active,'Backup and Restore')
+    const plainDownload=active.waitForEvent('download')
+    await click(active,'Export backup')
+    const plain=JSON.parse(await readFile(await (await plainDownload).path(),'utf8'))
+    assert.equal(plain.version,2)
+    assert(plain.items.some(row=>row.title==='Garden research'))
+    assert(!JSON.stringify(plain).includes('licenseEnvelope'))
+    await upload(active,'Choose backup file',plain)
+    await click(active,'Restore backup')
+    await active.getByRole('status').getByText('Skipped',{exact:false}).waitFor()
+    await active.getByRole('checkbox',{name:/Encrypt backup/}).check()
+    await active.getByLabel('Backup passphrase',{exact:true}).fill('fixture long backup password')
+    const encryptedDownload=active.waitForEvent('download')
+    await click(active,'Export backup')
+    const encrypted=JSON.parse(await readFile(await (await encryptedDownload).path(),'utf8'))
+    assert.equal(encrypted.encryption,'AES-256-GCM')
+    assert(!JSON.stringify(encrypted).includes('Garden research'))
+    await upload(active,'Choose backup file',encrypted)
+    await active.getByLabel('Restore passphrase',{exact:true}).fill('fixture wrong backup password')
+    await click(active,'Restore backup')
+    await active.getByRole('status').getByText('Could not decrypt this file.',{exact:false}).waitFor()
+    await active.getByLabel('Restore passphrase',{exact:true}).fill('fixture long backup password')
+    await click(active,'Restore backup')
+    await active.getByRole('status').getByText('Skipped',{exact:false}).waitFor()
+    await go(active,'Privacy and Security')
+    await active.getByText('Storage use',{exact:true}).waitFor()
+    await active.screenshot({path:'test-results/privacy.png',animations:'disabled'})
   })
   await expect('PDF worker extracts a real document locally',async()=>{
     const id=new URL(worker.url()).host
@@ -255,6 +382,57 @@ try{
     },chunk)
     assert.match(text,/Urban Garden/i)
   })
+  }
+  if(process.env.WF_V1_EXTENSION_ZIP) {
+    if(context)await context.close();context=null
+    await expect('actual v1 installation updates to v2 and retains IndexedDB and settings',async()=>{
+      const path=join(temp,'migration-extension')
+      const migration=join(temp,'migration-profile')
+      await mkdir(path)
+      execFileSync('unzip',['-q',process.env.WF_V1_EXTENSION_ZIP,'-d',path])
+      context=await launch(path,migration)
+      worker=await workerOf(context)
+      assert.equal(await worker.evaluate(()=>chrome.runtime.getManifest().version),'1.0.0')
+      const before=await bootUi(context,worker,null)
+      await worker.evaluate(()=>chrome.storage.local.set({settings:{sync:true,theme:'dark',welcomed:true,pins:['notes']}}))
+      await go(before,'Notes & Clipper')
+      await before.getByLabel('Title',{exact:true}).fill('Legacy note')
+      await before.getByLabel('Write a note…',{exact:true}).fill('Retained after upgrade')
+      await click(before,'Save note')
+      await before.getByText('Legacy note',{exact:true}).waitFor()
+      const id=new URL(worker.url()).host
+      const manage=await context.newPage()
+      await manage.goto('chrome://extensions/')
+      await manage.evaluate(()=>chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode:true}))
+      await wait(()=>manage.evaluate(async()=> (await chrome.developerPrivate.getProfileConfiguration()).inDeveloperMode))
+      await cp(release,path,{recursive:true})
+      // Exercise the developer Reload action after replacing unpacked files.
+      await manage.evaluate(id=>new Promise((resolve,reject)=>{
+        chrome.developerPrivate.reload(id,{failQuietly:false},error=>{
+          const failure=chrome.runtime.lastError?.message??error?.error
+          if(failure)reject(new Error(failure))
+          else resolve(true)
+        })
+      }),id)
+      await wait(()=>manage.evaluate(async id=>{
+        try{
+          const extension=await chrome.developerPrivate.getExtensionInfo(id)
+          return extension?.state==='ENABLED'&&extension.version==='2.0.0'
+        }catch{return false}
+      },id),8000)
+      const after=await context.newPage()
+      await after.goto('chrome-extension://'+id+'/index.html')
+      await go(after,'Notes & Clipper')
+      await after.getByText('Legacy note',{exact:true}).waitFor()
+      const accepted=await after.evaluate(()=>chrome.runtime.sendMessage({type:'DEVICE_CODE'}))
+      assert.equal(accepted.ok,true)
+      const {settings,storageVersion}=await after.evaluate(()=>chrome.storage.local.get(['settings','storageVersion']))
+      assert.equal(storageVersion,2)
+      assert.equal(settings.theme,'dark')
+      assert.equal(settings.sync,undefined)
+      assert.deepEqual(settings.pins,['notes'])
+    })
+  }else console.log('Skipped actual v1 migration: set WF_V1_EXTENSION_ZIP to the previous release ZIP.')
   console.log(`\n${passed} Chromium scenarios passed.`)
 }finally{
   if(context)await context.close()

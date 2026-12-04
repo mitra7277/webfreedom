@@ -209,6 +209,7 @@ function install() {
     if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return
     if (request.type === 'REFRESH') { void refresh().then(() => reply({ok:true})); return true }
     if (!safePage()) { reply({ok:false,error:'Page tools are unavailable on this site.'}); return }
+    if (request.type === 'SCREENSHOT_POLICY') reply({ok:true})
     if (request.type === 'EXTRACT') reply({ok:true,data:readPage()})
     if (request.type === 'SELECT_ALL') {
       const root = document.querySelector('article,main,[role="main"]') ?? document.body
@@ -222,7 +223,7 @@ function install() {
     }
   })
   chrome.storage.onChanged.addListener((changes,area) => {
-    if (area !== 'local' || (!changes.settings && !changes.permissionEpoch)) return
+    if (area !== 'local' || (!changes.settings && !changes.permissionEpoch && !changes.licenseEnvelope)) return
     if (changes.permissionEpoch || (changes.settings?.newValue as {on?:boolean} | undefined)?.on === false) {
       policy = null
       syncStyles()

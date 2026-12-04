@@ -1,23 +1,6 @@
-import type {Item, PageData} from './model'
-export const apiBase = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/,'')
-export const firebaseKey = import.meta.env.VITE_FIREBASE_API_KEY
-export type Plan = {id:string;name:string;amount:number;mode:'subscription'|'payment';description:string;credits?:number}
-export type PublicConfig = {plans:Plan[]; blocklist:string[]; features:Record<string,boolean>; announcement:string; changelog:string; studentPercent:number; referralDays:number}
-export type Entitlement = {plan:string; premium:boolean; cloud:boolean; until:number; remaining:number; trialUsed:boolean;
-  referralCode:string; student:boolean; credits:number; team?:{owner:string; seats:number; members:string[]}; billing:Array<{id:string;amount:number;type:string;when:number}>}
-export type Identity = {email:string;verified:boolean; token:()=>Promise<string>}
-export type Api = <T>(route:string, init?:RequestInit) => Promise<T>
-export function post(body:unknown):RequestInit { return {method:'POST',body:JSON.stringify(body)} }
-export async function request<T>(route:string, init?:RequestInit, identity?:Identity|null):Promise<T> {
-  if (!apiBase) throw new Error('Online services require a configured deployment.')
-  const headers = new Headers(init?.headers)
-  if (init?.body) headers.set('Content-Type','application/json')
-  if (identity) headers.set('Authorization','Bearer ' + await identity.token())
-  const response = await fetch(apiBase + '/api' + route,{...init,headers,cache:'no-store',signal:AbortSignal.timeout(85_000)})
-  const body = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(body?.error ?? 'The service is temporarily unavailable.')
-  return body as T
-}
+import type {Item,PageData,Settings} from './model'
+import type {LicenseState,PremiumFeature} from '../../shared/license.mjs'
+import type {AITask} from './providers'
 export async function background<T>(message:object):Promise<T> {
   const response = await chrome.runtime.sendMessage(message)
   if (!response?.ok) throw new Error(response?.error ?? 'The extension service did not respond.')
@@ -43,8 +26,10 @@ export function download(name:string, content:string, mime='text/plain') {
   window.setTimeout(() => URL.revokeObjectURL(url),1000)
 }
 export type ToolProps = {
-  busy:boolean; premium:boolean; lang:'en'|'hi'; identity:Identity|null; ent:Entitlement|null; config:PublicConfig|null; api:Api;
-  go:(id:string)=>void; toast:(text:string)=>void; task:(fn:()=>Promise<unknown>)=>void;
-  extract:()=>Promise<PageData>; page:(message:object)=>Promise<unknown>;
-  save:(row:Item)=>Promise<void>; remove:(row:Item)=>Promise<void>; rows:Item[]; host:string; tab:chrome.tabs.Tab|null;
+  busy:boolean;lang:'en'|'hi';license:LicenseState;can:(feature:PremiumFeature)=>boolean;
+  go:(id:string)=>void;toast:(text:string)=>void;task:(fn:()=>Promise<unknown>)=>void;
+  extract:()=>Promise<PageData>;page:(message:object)=>Promise<unknown>;
+  save:(row:Item)=>Promise<void>;remove:(row:Item)=>Promise<void>;rows:Item[];host:string;tab:chrome.tabs.Tab|null;
+  refreshRows:()=>Promise<void>;refreshLicense:()=>Promise<void>;settings:Settings;update:(next:Partial<Settings>)=>Promise<unknown>;
+  ai:(task:AITask,text:string,target?:string)=>Promise<{text:string;input:number;output:number;estimated:boolean}>;
 }

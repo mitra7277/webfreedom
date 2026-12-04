@@ -1,8 +1,10 @@
 import {createRoot} from 'react-dom/client'
 import {lazy,Suspense,useCallback,useEffect,useRef,useState,type ReactNode} from 'react'
-import {Activity as Pulse, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clipboard, Clock3, Code2, Command, Compass, FileText, Flashlight, Globe2, House, Languages, LayoutGrid, LockKeyhole, Menu, Pin, ScanLine, Search, Settings2, ShieldCheck, Sparkles, UserRound, X, Zap, type LucideIcon} from 'lucide-react'
-import {apiBase,background,download,firebaseKey,pageMessage,request,type Entitlement,type Identity,type PublicConfig,type ToolProps} from './client'
-import {clearLibrary,entries,remove,save} from './data'
+import {Activity as Pulse, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Clipboard, Clock3, Code2, Command, Compass, FileText, Flashlight, Globe2, House, Languages, LayoutGrid, LockKeyhole, Menu, Pin, KeyRound, HardDrive, PanelsTopLeft, Split, ScanLine, Search, Settings2, ShieldCheck, Sparkles, X, Zap, type LucideIcon} from 'lucide-react'
+import {background,pageMessage,type ToolProps} from './client'
+import type {LicenseState,PremiumFeature} from '../../shared/license.mjs'
+import {getLicense} from './license'
+import {entries,remove,save} from './data'
 import {blankSite,blocked,defaults,getSettings,normalDomains,pageFeatures,plainUrl,sitePermission,webUrl,type Feature,type Item,type PageData,type Settings,type Site} from './model'
 import {translator} from './i18n'
 import {Section,Toggle} from './ui'
@@ -15,11 +17,14 @@ import '@fontsource/plus-jakarta-sans/latin-700.css'
 import '@fontsource/plus-jakarta-sans/latin-800.css'
 import './style.css'
 
-const lazyTool = (key:keyof typeof import('./tools')) => lazy(()=>import('./tools').then(module=>({default:module[key]})))
+const local = (key:keyof typeof import('./local-tools')) => lazy(()=>import('./local-tools').then(module=>({default:module[key]})))
+const online = (key:keyof typeof import('./online-tools')) => lazy(()=>import('./online-tools').then(module=>({default:module[key]})))
+const storage = (key:keyof typeof import('./privacy')) => lazy(()=>import('./privacy').then(module=>({default:module[key]})))
 const panels = {
-  notes:lazyTool('Notes'),clipboard:lazyTool('Clipboard'),focus:lazyTool('Focus'),developer:lazyTool('Developer'),research:lazyTool('Research'),
-  cards:lazyTool('Flashcards'),activity:lazyTool('Activity'),assistant:lazyTool('Assistant'),ocr:lazyTool('Scanner'),translation:lazyTool('Assistant'),
-  account:lazyTool('Account'),premium:lazyTool('Premium'),feedback:lazyTool('Feedback'),
+  notes:local('Notes'),clipboard:local('Clipboard'),focus:local('Focus'),developer:local('Developer'),research:local('Research'),
+  cards:local('Flashcards'),activity:local('Activity'),assistant:online('Assistant'),ocr:online('Scanner'),translation:online('Assistant'),
+  premium:online('Premium'),license:online('LicenseManagement'),'ai-settings':online('AISettings'),
+  pdf:online('PDFTools'),compare:online('Compare'),backups:storage('Backups'),privacy:storage('Privacy'),sessions:local('Research'),
 }
 const tools:Record<string,{name:string;description:string;icon:LucideIcon;color:string;pro?:boolean}> = {
   unlock:{name:'Page Unlock',description:'Restore browser controls',icon:LockKeyhole,color:'mint'},
@@ -35,10 +40,15 @@ const tools:Record<string,{name:string;description:string;icon:LucideIcon;color:
   cards:{name:'Flashcards',description:'Review with spaced repetition',icon:Flashlight,color:'gold',pro:true},
   website:{name:'Website Settings',description:'Manage per-site permissions',icon:Globe2,color:'mint'},
   activity:{name:'Activity History',description:'Review recent work',icon:Pulse,color:'blue'},
-  premium:{name:'Pro & Referrals',description:'Plans, credits and rewards',icon:Sparkles,color:'gold'},
-  account:{name:'Account',description:'Sign-in, billing and sync',icon:UserRound,color:'lavender'},
+  premium:{name:'Premium',description:'Plans and hosted checkout',icon:Sparkles,color:'gold'},
+  license:{name:'License Management',description:'Import and verify a license offline',icon:KeyRound,color:'gold'},
+  'ai-settings':{name:'AI Settings',description:'Bring your own API key',icon:Settings2,color:'lavender',pro:true},
+  pdf:{name:'PDF Tools',description:'Extract PDF text locally',icon:FileText,color:'peach',pro:true},
+  compare:{name:'Document Comparison',description:'Compare differences locally',icon:Split,color:'mint',pro:true},
+  sessions:{name:'Tab Manager',description:'Save and restore tab groups',icon:PanelsTopLeft,color:'blue',pro:true},
+  backups:{name:'Backup and Restore',description:'Export and import your library',icon:HardDrive,color:'mint'},
+  privacy:{name:'Privacy and Security',description:'Manage storage and permissions',icon:ShieldCheck,color:'mint'},
   settings:{name:'Settings',description:'Appearance, language and privacy',icon:Settings2,color:'mint'},
-  feedback:{name:'What’s New & Feedback',description:'Updates and support',icon:CircleHelp,color:'blue'},
 }
 const featureNames:Record<Feature,[string,string]> = {
   menu:['Right-click menu','Restore the browser’s context menu.'], select:['Text selection','Enable page selection and drag highlighting.'],
@@ -57,6 +67,8 @@ function App() {
   const [query,setQuery] = useState('')
   const [activeResult,setActiveResult] = useState(0)
   const [prefQuery,setPrefQuery] = useState('')
+  const [profileTint,setProfileTint]=useState('#fff0c7')
+  const [profileSpacing,setProfileSpacing]=useState(1.8)
   const [preset,setPreset] = useState('')
   const [blocklist,setBlocklist] = useState('')
   const [toast,setToast] = useState('')
@@ -64,9 +76,8 @@ function App() {
   const [busy,setBusy] = useState(false)
   const busyRef=useRef(false)
   const [rows,setRows] = useState<Item[]>([])
-  const [identity,setIdentity] = useState<Identity|null>(null)
-  const [ent,setEnt] = useState<Entitlement|null>(null)
-  const [config,setConfig] = useState<PublicConfig|null>(null)
+  const [license,setLicense]=useState<LicenseState>({status:'free'})
+  const dragging=useRef<string|null>(null)
   const [dark,setDark] = useState(false)
   const [timer,setTimer] = useState(false)
   const main=useRef<HTMLElement>(null)
@@ -77,7 +88,8 @@ function App() {
   const t=translator(settings.lang)
   const unsafe=!url || blocked(url.href,[...settings.blocklist,...settings.managedBlocklist])
   const site = {...blankSite,...settings.sites[host]}
-  const premium=ent?.premium === true && (!ent.until || ent.until>Date.now())
+  const can=(feature:PremiumFeature)=>license.status==='active' && !!license.license?.features.includes(feature)
+    && (license.license.expiresAt===null || license.license.expiresAt>Date.now())
   const notify = useCallback((msg:string)=>{
     setToast(msg)
     window.clearTimeout(toastTimer.current)
@@ -89,24 +101,26 @@ function App() {
     const [active] = await chrome.tabs.query({active:true,currentWindow:true})
     setTab(active ?? null)
     const target = webUrl(active?.url)
-    setGranted(target ? await chrome.permissions.contains({origins:[sitePermission(target)]}) : false)
+    const settings=await getSettings()
+    setGranted(target && settings.siteGrants.includes(sitePermission(target)) ? await chrome.permissions.contains({origins:[sitePermission(target)]}) : false)
   },[])
-  const refreshEnt = useCallback(async()=>{
-    if (!identity?.verified || !apiBase) {setEnt(null);return}
-    setEnt(await request<Entitlement>('/me',undefined,identity))
-  },[identity])
+  const refreshLicense=useCallback(async()=>setLicense(await getLicense()),[])
   useEffect(()=>{
     void getSettings().then(s=>{setSettings(s);setBlocklist(s.blocklist.join('\n'))})
     void refreshRows()
     void refreshTab()
     void chrome.storage.local.get('timer').then(x=>setTimer(!!x.timer))
-    let disconnect:(()=>void)|undefined
-    let disposed=false
-    if (firebaseKey) void import('./firebase').then(auth=>{if(!disposed) disconnect=auth.watch(setIdentity)}).catch(()=>notify('Account service could not initialize.'))
-    if (apiBase) void request<PublicConfig>('/config').then(data=>{setConfig(data);void update({managedBlocklist:data.blocklist}).catch(()=>{})}).catch(()=>{})
+    for(let i=localStorage.length-1;i>=0;i--){
+      const key=localStorage.key(i)
+      if(key?.startsWith('firebase:'))localStorage.removeItem(key)
+    }
     void chrome.storage.session.get('paletteRequested').then(async data=>{if(data.paletteRequested){setOverlay('palette');await chrome.storage.session.remove('paletteRequested')}})
     const changed=(changes:Record<string,chrome.storage.StorageChange>,area:string)=>{
-      if(area==='local' && changes.settings) setSettings({...defaults,...(changes.settings.newValue as Partial<Settings> | undefined)})
+      if(area==='local' && changes.settings) {
+        setSettings({...defaults,...(changes.settings.newValue as Partial<Settings> | undefined)})
+        void refreshTab()
+      }
+      if(area==='local' && changes.licenseEnvelope)void refreshLicense()
       if(area==='local' && changes.timer) {setTimer(!!changes.timer.newValue);void refreshRows()}
       if(area==='session' && changes.paletteRequested?.newValue) {setOverlay('palette');void chrome.storage.session.remove('paletteRequested')}
     }
@@ -115,21 +129,37 @@ function App() {
     chrome.tabs.onActivated.addListener(tabChange)
     chrome.tabs.onUpdated.addListener(tabChange)
     chrome.permissions.onAdded.addListener(tabChange);chrome.permissions.onRemoved.addListener(tabChange)
-    return ()=>{disposed=true;disconnect?.();chrome.storage.onChanged.removeListener(changed);chrome.tabs.onActivated.removeListener(tabChange);chrome.tabs.onUpdated.removeListener(tabChange);chrome.permissions.onAdded.removeListener(tabChange);chrome.permissions.onRemoved.removeListener(tabChange)}
-  },[notify,refreshRows,refreshTab,update])
+    return ()=>{chrome.storage.onChanged.removeListener(changed);chrome.tabs.onActivated.removeListener(tabChange);chrome.tabs.onUpdated.removeListener(tabChange);chrome.permissions.onAdded.removeListener(tabChange);chrome.permissions.onRemoved.removeListener(tabChange)}
+  },[refreshRows,refreshTab,refreshLicense])
   useEffect(()=>{
-    setEnt(null)
-    void refreshEnt().catch(()=>{})
-    const timer=window.setInterval(()=>{void refreshEnt().catch(()=>{})},60_000)
-    const focus=()=>{void refreshEnt().catch(()=>{})}
-    window.addEventListener('focus',focus)
-    return ()=>{clearInterval(timer);window.removeEventListener('focus',focus)}
-  },[refreshEnt])
+    const refresh=()=>{void refreshLicense().catch(()=>notify('License status could not be read.'))}
+    refresh()
+    const interval=window.setInterval(refresh,30_000)
+    window.addEventListener('focus',refresh)
+    return()=>{clearInterval(interval);window.removeEventListener('focus',refresh)}
+  },[refreshLicense,notify])
+  useEffect(()=>{
+    if(license.status==='expired')notify('Your Pro license expired. Import a renewed license to reopen Pro tools.')
+    const expires=license.license?.expiresAt
+    if(license.status==='active'&&expires&&expires-Date.now()<7*86_400_000){
+      const warning='license-notice-'+license.license?.id
+      void chrome.storage.session.get(warning).then(value=>{
+        if(value[warning])return
+        notify('Your Pro license expires on '+new Date(expires).toLocaleDateString()+'.')
+        void chrome.storage.session.set({[warning]:true})
+      })
+    }
+  },[license.status,license.license?.id,license.license?.expiresAt,notify])
   useEffect(()=>{
     const media=matchMedia('(prefers-color-scheme: dark)')
     const apply=()=>setDark(settings.theme==='dark' || (settings.theme==='system' && media.matches))
     apply();media.addEventListener('change',apply);return()=>media.removeEventListener('change',apply)
   },[settings.theme])
+  useEffect(()=>{
+    const profile=settings.readingProfiles[host]
+    setProfileTint(profile?.overlay??settings.overlay)
+    setProfileSpacing(profile?.spacing??settings.spacing)
+  },[host,settings.readingProfiles,settings.overlay,settings.spacing])
   useEffect(()=>{document.documentElement.dataset.theme=dark?'dark':'light';document.documentElement.lang=settings.lang},[dark,settings.lang])
   useEffect(()=>{
     if(!granted || unsafe || !settings.on || tab?.id===undefined) return
@@ -144,7 +174,19 @@ function App() {
     }
     if (!overlay && modal.current?.open) {modal.current.close();focusBeforeOverlay.current?.focus()}
   },[overlay])
-  function go(id:string) {setView(id);setOverlay(null);setQuery('');setActiveResult(0);requestAnimationFrame(()=>main.current?.scrollTo(0,0))}
+  function go(id:string) {
+    setView(id);setOverlay(null);setQuery('');setActiveResult(0)
+    if(tools[id]&&settings.recent[0]!==id)void update({recent:[id,...settings.recent.filter(value=>value!==id)].slice(0,8)}).catch(()=>{})
+    requestAnimationFrame(()=>main.current?.scrollTo(0,0))
+  }
+  function reorder(id:string,target:string){
+    if(id===target||!can('layout'))return
+    const pins=settings.pins.filter(pin=>pin!==id)
+    const index=settings.pins.indexOf(target)
+    if(index<0)return
+    pins.splice(index,0,id)
+    task(()=>update({pins}))
+  }
   function task(fn:()=>Promise<unknown>) {
     if (busyRef.current) return
     busyRef.current=true;setBusy(true)
@@ -159,14 +201,15 @@ function App() {
       if(!id) return
       event.preventDefault()
       if(id==='palette') {if(overlay==='palette') setOverlay(null);else setPalette()}
-      else if(tools[id]) go(id)
+      else if(tools[id]&&can('shortcuts'))go(id)
     }
     window.addEventListener('keydown',keyboard)
     return()=>window.removeEventListener('keydown',keyboard)
-  },[overlay,settings.shortcuts])
+  },[overlay,settings.shortcuts,settings.recent,license])
   async function grant() {
     if (!url || unsafe) throw new Error('Page tools are unavailable for this website.')
     if (!await chrome.permissions.request({origins:[sitePermission(url)]})) throw new Error('Site permission was declined.')
+    await update({siteGrants:[...new Set([...settings.siteGrants,sitePermission(url)])]})
     await background({type:'REGISTER'})
     setGranted(true)
     if (tab?.id!==undefined) await pageMessage(tab.id,{type:'REFRESH'}).catch(()=>{})
@@ -175,7 +218,7 @@ function App() {
   async function changeSite(patch:Partial<Site>) {
     if (unsafe || !url) throw new Error('This website is excluded from page tools.')
     if (!granted) await grant()
-    await update({sites:{[host]:{...site,...patch}}})
+    await background({type:'SITE_FEATURES',host,patch})
     if (tab?.id!==undefined) await pageMessage(tab.id,{type:'REFRESH'}).catch(()=>{})
   }
   async function page<T>(message:object) {
@@ -184,30 +227,32 @@ function App() {
     if (!granted) throw new Error('Allow site access before using this tool.')
     return pageMessage<T>(tab.id,message)
   }
-  const p:ToolProps = {busy,premium,lang:settings.lang,identity,ent,config,api:async <T,>(route:string,init?:RequestInit)=>request<T>(route,init,identity),
-    go,toast:notify,task,extract:()=>page<PageData>({type:'EXTRACT'}),page,rows,host,tab,
+  const p:ToolProps = {busy,license,can,lang:settings.lang,go,toast:notify,task,settings,update,refreshRows,refreshLicense,
+    extract:()=>page<PageData>({type:'EXTRACT'}),page,rows,host,tab,
+    ai:async(kind,text,target)=>(await import('./ai')).sendAI(kind,text,target),
     save:async(row)=>{
-      const cap = row.kind==='clipboard' ? undefined : premium ? undefined : ['note','clip','highlight'].includes(row.kind) ? {kinds:['note','clip','highlight'] as Item['kind'][],count:10} : undefined
-      if (row.kind==='clipboard') {
-        const history=(await entries()).filter(x=>x.kind==='clipboard')
-        for (const old of history.slice((premium?500:5)-1)) await remove(old)
-      }
-      await save(row,cap); await refreshRows()
+      const cap=!can('notes')&&['note','clip','highlight'].includes(row.kind)?{kinds:['note','clip','highlight'] as Item['kind'][],count:10}:undefined
+      const rolled=row.kind==='clipboard'?(await entries()).filter(x=>x.kind==='clipboard').slice(499):[]
+      await save(row,cap)
+      for(const old of rolled)await remove(old)
+      await refreshRows()
     },
     remove:async(row)=>{await remove(row);await refreshRows()},
   }
-  const extra = {onIdentity:setIdentity,onEnt:refreshEnt,afterRestore:refreshRows,lang:settings.lang,sync:settings.sync,setSync:(sync:boolean)=>update({sync})}
   const card = (id:string) => {
     const meta=tools[id]
     if(!meta) return null
     const Icon=meta.icon
-    return <button className="feature-card" key={id} onClick={()=>go(id)}><span className={'tool-icon '+meta.color}><Icon size={19}/></span>{meta.pro ? <span className="pro-tag">PRO</span> : <ArrowUpRight className="card-arrow" size={14}/>}<strong>{t(meta.name)}</strong><small>{t(meta.description)}</small></button>
+    return <button className="feature-card" key={id} onClick={()=>go(id)}
+      draggable={view==='home'&&can('layout')} onDragStart={event=>{dragging.current=id;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',id)}}
+      onDragEnd={()=>{dragging.current=null}} onDragOver={event=>{if(dragging.current&&can('layout'))event.preventDefault()}}
+      onDrop={event=>{if(dragging.current){event.preventDefault();reorder(dragging.current,id);dragging.current=null}}}><span className={'tool-icon '+meta.color}><Icon size={19}/></span>{meta.pro ? <span className="pro-tag">PRO</span> : <ArrowUpRight className="card-arrow" size={14}/>}<strong>{t(meta.name)}</strong><small>{t(meta.description)}</small></button>
   }
   function siteStatus(compact=false) {
     return <div className={'site-status'+(compact?' compact':'')}><div className="site-icon"><Globe2 size={19}/></div><div className="site-name"><strong>{host || t('Current tab')}</strong><span><i className={'status-dot '+(granted&&!unsafe&&settings.on?'live':'')}/>{t(unsafe?'Unavailable on this tab':granted?settings.on?'Active on this tab':'Off':'Site permission needed')}</span></div>
       {!unsafe && (granted ? <button className="icon-button" onClick={()=>go('website')} aria-label={t('Website Settings')}><ChevronRight size={19}/></button> : <button className="small-button" onClick={()=>task(grant)} disabled={busy}>{t('Allow site access')}</button>)}</div>
   }
-  const groups = [['unlock','reading','notes','clipboard','focus','developer','assistant','ocr','translation','research','cards'],['website','activity','premium','account','settings','feedback']]
+  const groups = [['unlock','reading','notes','clipboard','focus','developer','assistant','ocr','pdf','compare','translation','research','sessions','cards'],['website','activity','premium','license','ai-settings','privacy','backups','settings']]
   function options(keys:Feature[]) {
     return keys.map(key=><Toggle key={key} title={t(featureNames[key][0])} description={t(featureNames[key][1])} value={site[key]} disabled={unsafe||!settings.on} onChange={()=>task(()=>changeSite({[key]:!site[key]}))}/>)
   }
@@ -216,7 +261,7 @@ function App() {
     return <><label className="search"><Search size={17}/><input type="search" aria-label={t('Search settings…')} placeholder={t('Search settings…')} value={prefQuery} onChange={e=>setPrefQuery(e.target.value)}/></label>
     {show('Appearance','Language','Theme','Extension enabled') && <Section title={t('Appearance')}><Toggle title={t('Extension enabled')} value={settings.on} onChange={()=>task(()=>update({on:!settings.on}))}/><label>{t('Theme')} <select aria-label={t('Theme')} value={settings.theme} onChange={e=>task(()=>update({theme:e.target.value as Settings['theme']}))}>{(['light','dark','system'] as const).map(key=><option value={key} key={key}>{t(key[0].toUpperCase()+key.slice(1))}</option>)}</select></label><label>{t('Language')} <select aria-label={t('Language')} value={settings.lang} onChange={e=>task(()=>update({lang:e.target.value as Settings['lang']}))}><option value="en">English</option><option value="hi">हिन्दी</option></select></label></Section>}
     {show('Keyboard shortcuts','Command palette') && <Section title={t('Keyboard shortcuts')} description="Press the keys inside the field to assign a shortcut. The toolbar shortcut is configured separately in Chrome.">
-      {['palette',...(premium?['notes','focus','developer','reading']:[])].map(id=><label key={id}>{id==='palette'?'Command palette':t(tools[id].name)}
+      {['palette',...(can('shortcuts')?['notes','focus','developer','reading']:[])].map(id=><label key={id}>{id==='palette'?'Command palette':t(tools[id].name)}
         <input readOnly placeholder="Press Ctrl + key" value={settings.shortcuts[id] ?? ''} onKeyDown={event=>{
           if(event.key==='Tab'||event.key==='Escape') return
           event.preventDefault();event.stopPropagation()
@@ -228,16 +273,15 @@ function App() {
         }}/></label>)}
       <button onClick={()=>task(()=>chrome.tabs.create({url:'chrome://extensions/shortcuts'}))}>Chrome shortcut settings</button>
     </Section>}
-    {show('Permissions','Privacy','Delete','Export') && <Section title={t('Privacy and local data')}><div className="row"><button onClick={()=>task(async()=>{download('webfreedom-data.json',JSON.stringify({settings,items:await entries()},null,2),'application/json')})}>{t('Export local data')}</button>
-      <button className="danger" onClick={()=>{if(window.confirm('Delete every item stored in this browser?'))task(async()=>{await clearLibrary();await refreshRows();notify('Local library deleted.')})}}>{t('Delete local library')}</button>
-      <button onClick={()=>task(async()=>{await chrome.permissions.remove({permissions:['clipboardRead','tabs','tabGroups']});notify('Optional tool permissions removed.')})}>Revoke clipboard and tab access</button></div><p className="muted">WebFreedom Pro processes page text and clipboard contents only when you use the relevant tool. Files and screenshots used for OCR stay on this device.</p></Section>}
-    </> 
+    {show('Permissions','Privacy','Delete','Export')&&<Section title={t('Privacy and local data')}><div className="row"><button onClick={()=>go('privacy')}>{t('Privacy and Security')}</button><button onClick={()=>go('backups')}>{t('Backup and Restore')}</button></div></Section>}
+    {can('layout')&&show('Dashboard layout')&&<Section title={t('Dashboard layout')}><select aria-label={t('Dashboard layout')} value={settings.layout} onChange={e=>task(()=>update({layout:e.target.value as Settings['layout']}))}><option value="grid">{t('Grid')}</option><option value="list">{t('List')}</option></select><p className="muted">{t('Drag your shortcuts to reorder them. Keyboard controls are available in Manage.')}</p></Section>}
+    </>
   }
   function website() {
     return <>{siteStatus(true)}<Section title={t('Permissions')} description="Permissions are requested for one website at a time. Tool choices are saved for the selected site.">
       {url && granted && <button onClick={()=>task(async()=>{
         await chrome.permissions.remove({origins:[sitePermission(url)]})
-        await update({sites:{[host]:blankSite}})
+        await update({sites:{[host]:blankSite},siteGrants:settings.siteGrants.filter(origin=>origin!==sitePermission(url))})
         if(tab?.id!==undefined) await pageMessage(tab.id,{type:'REFRESH'}).catch(()=>{})
         await refreshTab()
       })}>Revoke access to {host}</button>}
@@ -245,7 +289,13 @@ function App() {
       <Section title={t('Assessment-site blocklist')} description="Built-in and managed assessment exclusions always apply. Add additional domains below, one per line.">
         <textarea aria-label="Additional blocked domains" value={blocklist} onChange={e=>setBlocklist(e.target.value)}/><button onClick={()=>task(async()=>{const list=normalDomains(blocklist);await update({blocklist:list});setBlocklist(list.join('\n'));notify('Blocklist saved.')})}>{t('Save exclusions')}</button>
       </Section>
-      {premium && <Section title={t('Workflow presets')} description="Save the current site’s tool configuration and apply it to another permitted site."><input aria-label="Preset name" value={preset} maxLength={60} placeholder="Preset name" onChange={e=>setPreset(e.target.value)}/><button disabled={!host||unsafe||!preset.trim()} onClick={()=>task(async()=>{await update({presets:[...settings.presets,{name:preset.trim(),site}]});setPreset('')})}>{t('Save current profile')}</button>
+      {can('profiles')&&<Section title={t('Advanced website profile')} description={t('Set a reading tint and line spacing for the active website.')}>
+        <div className="row"><label>{t('Color overlay')}<input type="color" value={profileTint} onChange={e=>setProfileTint(e.target.value)}/></label>
+          <label>{t('Line spacing')}<input type="number" min="1.3" max="2.8" step=".1" value={profileSpacing} onChange={e=>setProfileSpacing(Number(e.target.value))}/></label></div>
+        <div className="row"><button disabled={unsafe||!granted||profileSpacing<1.3||profileSpacing>2.8} onClick={()=>task(()=>update({readingProfiles:{...settings.readingProfiles,[host]:{overlay:profileTint,spacing:profileSpacing}}}))}>{t('Save website profile')}</button>
+        {settings.readingProfiles[host]&&<button onClick={()=>task(async()=>{const next={...settings.readingProfiles};delete next[host];await update({readingProfiles:next})})}>{t('Reset website profile')}</button>}</div>
+      </Section>}
+      {can('presets') && <Section title={t('Workflow presets')} description="Save the current site’s tool configuration and apply it to another permitted site."><input aria-label="Preset name" value={preset} maxLength={60} placeholder="Preset name" onChange={e=>setPreset(e.target.value)}/><button disabled={!host||unsafe||!preset.trim()} onClick={()=>task(async()=>{await update({presets:[...settings.presets,{name:preset.trim(),site}]});setPreset('')})}>{t('Save current profile')}</button>
       {settings.presets.map((entry,index)=><div className="record" key={entry.name+index}><strong>{entry.name}</strong><div className="row"><button disabled={unsafe} onClick={()=>task(()=>changeSite(entry.site))}>Apply here</button><button onClick={()=>task(()=>update({presets:settings.presets.filter((_,i)=>i!==index)}))}>Delete</button></div></div>)}</Section>}
     </>
   }
@@ -253,15 +303,16 @@ function App() {
     return <><div className="hero"><div className="hero-art" aria-hidden><i/><i/><i/><i/><span>✦</span><b>✧</b></div><div className="hero-copy"><div className="hero-kicker"><span/> {t('Your workspace')}</div><h1>{t('Make the web work for you.')}</h1><p>{t('One place to read, capture, and focus.')}</p></div></div>
       {siteStatus()}
       <div className="section-title"><div><h2>{t('My shortcuts')}</h2><p>{t('Your favorite tools, one click away.')}</p></div><button className="text-button" onClick={()=>setOverlay('pins')}><Settings2 size={15}/>{t('Manage')}</button></div>
-      <div className="feature-grid">{settings.pins.map(card)}</div>
+      <div className={'feature-grid '+(can('layout')&&settings.layout==='list'?'features-list':'')}>{settings.pins.map(card)}</div>
       {!settings.pins.length && <Section><p className="muted">{t('Pin a tool to see it here.')}</p><button onClick={()=>setOverlay('pins')}>{t('Manage')}</button></Section>}
       <div className="focus-banner"><span className="tool-icon mint"><Clock3 size={22}/></span><div><strong>{t('Your focus, your flow.')}</strong><small>{t(timer?'Timer running':'Set aside time for what matters.')}</small></div><button className="icon-button" aria-label={t('Start a session')} onClick={()=>go('focus')}><ArrowRight size={19}/></button></div>
-      {config?.announcement && <div className="announcement"><Sparkles size={16}/>{config.announcement}</div>}
+      {settings.recent.some(id=>tools[id])&&<Section title={t('Recently used tools')}><div className="row">{settings.recent.filter(id=>tools[id]).slice(0,4).map(id=><button key={id} onClick={()=>go(id)}>{t(tools[id].name)}</button>)}</div></Section>}
       <div className="section-title"><h2>{t('Recent activity')}</h2><button className="text-button" onClick={()=>go('activity')}>{t('View all')}<ChevronRight size={15}/></button></div>
       <Section>{rows.filter(row=>row.kind!=='clipboard').slice(0,3).map(row=><div className="record activity" key={row.id}><FileText size={17}/><div><strong>{row.title}</strong><small>{new Date(row.created).toLocaleDateString()}</small></div></div>)}{!rows.some(row=>row.kind!=='clipboard')&&<p className="muted">{t('No activity yet')}</p>}</Section>
     </>
   }
   const Panel=panels[view as keyof typeof panels]
+  const panelProps={...p,translation:view==='translation',sessionsOnly:view==='sessions'}
   let body:ReactNode=null
   if(view==='home') body=home()
   else if(view==='tools') body=<><label className="search"><Search size={17}/><input aria-label={t('Find a tool…')} placeholder={t('Find a tool…')} value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="feature-grid">{results.map(([id])=>card(id))}</div></>
@@ -273,7 +324,7 @@ function App() {
     <label>{t('Line spacing')} <input type="range" min="1.3" max="2.8" step=".1" value={settings.spacing} onChange={e=>void update({spacing:Number(e.target.value)})}/></label><label className="inline">{t('Color overlay')} <input type="color" value={settings.overlay} onChange={e=>void update({overlay:e.target.value})}/></label></Section></>
   else if(view==='settings') body=settingsPage()
   else if(view==='website') body=website()
-  else if(Panel) body=<Suspense fallback={<div className="skeleton" role="status">{t('Preparing…')}</div>}><Panel key={view} {...p} {...extra} translation={view==='translation'}/></Suspense>
+  else if(Panel) body=<Suspense fallback={<div className="skeleton" role="status">{t('Preparing…')}</div>}><Panel key={view} {...panelProps}/></Suspense>
 
   const viewName=view==='tools'?'All tools':tools[view]?.name ?? 'Home'
   return <div className="app">

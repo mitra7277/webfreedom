@@ -3,3 +3,9 @@ dist/
 .env
 test-results/
 *.log
+*.pem
+*.p12
+*.key
+publisher.local.json
+license-private/
+license-records/

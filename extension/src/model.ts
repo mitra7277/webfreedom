@@ -5,11 +5,11 @@ export const blankSite = Object.fromEntries(pageFeatures.map(key => [key, false]
 export type Settings = {
   on: boolean; theme: 'light' | 'dark' | 'system'; lang: 'en' | 'hi'; sites: Record<string, Site>;
   blocklist: string[]; managedBlocklist: string[]; pins: string[]; shortcuts: Record<string, string>;
-  overlay: string; spacing: number; welcomed: boolean; sync: boolean; presets: Array<{ name: string; site: Site }>;
+  overlay: string; spacing: number; welcomed: boolean; siteGrants: string[]; readingProfiles:Record<string,{overlay:string;spacing:number}>; recent: string[]; layout: 'grid'|'list'; presets: Array<{ name: string; site: Site }>;
 }
 export const defaults: Settings = { on: true, theme: 'light', lang: 'en', sites: {}, blocklist: [], managedBlocklist: [],
   pins: ['unlock','reading','notes','focus','developer','assistant'], shortcuts: {palette: 'Ctrl+K'}, overlay: '#fff0c7',
-  spacing: 1.8, welcomed: false, sync: false, presets: [] }
+  spacing: 1.8, welcomed: false, siteGrants: [], readingProfiles:{}, recent: [], layout: 'grid', presets: [] }
 export type ItemKind = 'note' | 'clip' | 'highlight' | 'clipboard' | 'bookmark' | 'session' | 'card' | 'snippet' | 'focus'
 export type Item = {
   id: string; kind: ItemKind; title: string; text: string; created: number; updated: number; deleted?: boolean;
@@ -26,7 +26,7 @@ export const examDomains = [
 export function webUrl(raw: string | undefined) {
   try {
     const url = new URL(raw ?? '')
-    return ['http:', 'https:'].includes(url.protocol) && url.hostname !== 'chromewebstore.google.com'
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && url.hostname !== 'chromewebstore.google.com'
       && !(url.hostname === 'chrome.google.com' && url.pathname.startsWith('/webstore')) ? url : null
   } catch { return null }
 }

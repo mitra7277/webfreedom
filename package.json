@@ -1,33 +1,28 @@
 {
   "name": "webfreedom-pro",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs",
-    "start": "node --env-file-if-exists=.env server/index.mjs",
-    "release": "npm run check && npm run build && npm test && npm run test:browser && node scripts/package.mjs"
+    "release": "npm run check && npm run build && npm test && npm run test:browser && node scripts/package.mjs",
+    "license:admin": "node offline-admin/license-admin.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",
     "@fontsource/plus-jakarta-sans": "^5.2.8",
     "@tesseract.js-data/eng": "^1.0.0",
-    "express": "^5.2.1",
-    "firebase": "^12.6.0",
-    "firebase-admin": "^14.5.1",
-    "helmet": "^8.1.0",
     "idb": "^8.0.3",
     "lucide-react": "^0.562.0",
     "pdfjs-dist": "^6.2.108",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "stripe": "^20.1.0",
     "tesseract.js": "^7.0.0",
     "zod": "^4.2.1"
   },
@@ -37,12 +32,9 @@
     "@types/chrome": "^0.1.32",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "esbuild": "^0.27.2",
+    "esbuild": "^0.28.1",
     "tailwindcss": "^4.1.18",
     "typescript": "^5.9.3",
     "vite": "^7.3.0"
-  },
-  "overrides": {
-    "@grpc/grpc-js": "^1.14.3"
   }
 }

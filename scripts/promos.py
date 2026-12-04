@@ -38,6 +38,8 @@ def render(name,shot,title,subtitle):
 render("01-workspace.png","overview.png","Your tools.\nOne side panel.","Open reading, notes, developer tools\nand your focus timer in two clicks.")
 render("02-page-controls.png","unlock.png","Restore the\nbrowser controls.","Choose which features to restore\non each permitted website.")
 render("03-notes.png","notes.png","Capture what\nyou’re reading.","Save notes and web clips with\na link back to the source.")
+if (shots / "privacy.png").exists():
+    render("04-local-data.png","privacy.png","Your data stays\nwith you.","Review local storage, clear categories,\nor take an encrypted backup.")
 tile=background((440,280))
 d=ImageDraw.Draw(tile)
 logo=Image.open("extension/public/icons/icon128.png").convert("RGBA").resize((60,60),Image.Resampling.LANCZOS)

@@ -1,15 +1,30 @@
 import {build as vite} from 'vite'
 import {build as esbuild} from 'esbuild'
 import tailwind from '@tailwindcss/vite'
-import {mkdir} from 'node:fs/promises'
+import {mkdir,readFile,writeFile} from 'node:fs/promises'
+import {validPublicKey,planIds} from '../shared/license.mjs'
 import {resolve} from 'node:path'
 
 const root = process.cwd()
 await mkdir('dist',{recursive:true})
-await Promise.all([
-  vite({root:resolve('extension'),envDir:root,base:'./',plugins:[tailwind()],build:{target:'chrome120',outDir:resolve('dist/extension'),emptyOutDir:true,chunkSizeWarningLimit:550}}),
-  vite({root:resolve('admin'),envDir:root,base:'/admin/',plugins:[tailwind()],build:{target:'es2022',outDir:resolve('dist/admin'),emptyOutDir:true}}),
-])
+await vite({root:resolve('extension'),envDir:root,base:'./',plugins:[tailwind()],build:{target:'chrome120',outDir:resolve('dist/extension'),emptyOutDir:true,chunkSizeWarningLimit:550}})
+if(process.env.WF_PUBLISHER_CONFIG){
+  const source=JSON.parse(await readFile(process.env.WF_PUBLISHER_CONFIG,'utf8'))
+  if(!validPublicKey(source.publicKey))throw new Error('Publisher configuration requires a public P-256 JWK.')
+  const {kty,crv,x,y}=source.publicKey
+  const pricing={}
+  for(const id of planIds){
+    const row=source.pricing?.[id]
+    if(!row)continue
+    if(!Number.isSafeInteger(row.amount)||row.amount<0||row.amount>999_999_999)throw new Error('Invalid publisher price.')
+    if(row.checkout){
+      const url=new URL(row.checkout)
+      if(url.protocol!=='https:'||url.username||url.password||url.href.length>500)throw new Error('Invalid checkout link.')
+    }
+    pricing[id]={amount:row.amount,...(row.checkout?{checkout:row.checkout}:{})}
+  }
+  await writeFile('dist/extension/publisher.json',JSON.stringify({publicKey:{kty,crv,x,y},pricing})+'\n')
+}
 await Promise.all(['content','background','regex.worker'].map(entry => esbuild({
   entryPoints:[`extension/src/${entry}.ts`], outfile:`dist/extension/${entry}.js`, bundle:true,
   minify:true, target:'chrome120', format:entry === 'content' ? 'iife' : 'esm', legalComments:'linked',

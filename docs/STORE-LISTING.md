@@ -1,27 +1,28 @@
 # Chrome Web Store listing
 
-**Title**  
+## Title
+
 WebFreedom Pro — Web Productivity Assistant
 
-**Short description**  
-Make Chrome a workspace for accessible reading, web clipping, notes, developer tools and focused work.
+## Short description
 
-**Detailed description**
+A local-first Chrome side panel for accessible reading, web clipping, notes, focus and research.
 
-WebFreedom Pro brings your reading, research and productivity tools together in Chrome’s side panel.
+## Detailed description
 
-- Make permitted pages easier to use with independent right-click, selection, copy and paste controls.
-- Read in a distraction-free view, adjust spacing, or apply a color tint and page dark mode.
-- Clip articles and selections with source links, keep notes locally, and revisit saved highlights.
-- Use a focus timer, JSON formatter, regex tester and color picker without an account.
-- Find and pin tools from the command palette. The interface offers English and Hindi language settings.
+WebFreedom Pro keeps reading, research and productivity tools alongside your active Chrome tab. Restore ordinary page controls with permission, read with fewer distractions, clip an article with its source, or run a focus timer and developer utilities.
 
-A verified account enables limited AI requests and a one-time Pro trial. Paid plans add eligible features such as OCR, translations, page comparisons, local clipboard history, flashcards, tab sessions and optional cloud sync. Plan availability depends on deployment and merchant region.
+- Free tools include Page Unlock, per-site reading settings, notes, clipboard assistance, a focus timer, text tools and JSON formatting.
+- Pro adds eligible features through an offline signed license, including local OCR and PDF text extraction, document comparison, exports, tab sessions, encrypted backup and AI tools.
+- AI is optional and uses your own provider credentials or local Ollama instance. Online requests send the chosen text to that provider and can incur separate charges.
+- Local notes, backups and preferences work without registration. The interface supports English and Hindi navigation.
 
-You control site access one origin at a time. Page controls apply to ordinary, authorized pages. Chrome internal pages, the Web Store, built-in PDF pages, protected content and assessment platforms are outside the scope of Page Unlock. OCR and local notes run on your device. Online AI sends the text you choose to submit to the configured provider.
+Page controls operate on ordinary websites you permit. Chrome system pages, the Web Store, protected content and restricted assessments are outside the scope of Page Unlock.
 
-**Single purpose**  
-Provide an in-browser productivity workspace for reading, accessibility, capture, and organization of authorized web content.
+## Single purpose
 
-**Store materials**  
-See the 16, 32, 48 and 128 px icons in the extension, the 1280 × 800 promotional screenshots, the small tile, [permission justifications](PERMISSIONS.md), [privacy policy](PRIVACY.md) and [terms](TERMS.md).
+Provide a local, in-browser accessibility and productivity workspace for reading, capture and organization of authorized material.
+
+## Store materials
+
+Use the included 16, 32, 48 and 128 pixel icons, 1280 × 800 promotional screenshots, 440 × 280 tile, [privacy policy](PRIVACY.md), [terms](TERMS.md) and [permission justifications](PERMISSIONS.md).
