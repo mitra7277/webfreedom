@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Privacy policy for the WebFreedom Pro Chrome extension.">
+  <link rel="canonical" href="https://mitra7277.github.io/webfreedom/">
+  <title>Privacy Policy | WebFreedom Pro</title>
+  <style>
+    :root { color-scheme: light; font: 17px/1.65 system-ui, sans-serif; color: #182822; background: #f5f8f6 }
+    body { margin: 0 }
+    main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 4rem }
+    header { border-bottom: 1px solid #ccd9d2; padding-bottom: 1.25rem }
+    h1, h2 { line-height: 1.25 }
+    h1 { font-size: clamp(2rem, 5vw, 2.85rem); margin: 0 0 .55rem; letter-spacing: -.035em }
+    h2 { margin: 1.9rem 0 .55rem; font-size: 1.25rem }
+    p { margin: .45rem 0 .85rem }
+    ul { padding-left: 1.4rem }
+    li + li { margin-top: .35rem }
+    a { color: #185644; text-underline-offset: .16em }
+    a:focus-visible { outline: 2px solid #185644; outline-offset: 3px }
+    .date { color: #465e52 }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>WebFreedom Pro Privacy Policy</h1>
+    <p class="date">Effective December 4, 2026</p>
+    <p>This policy covers the public WebFreedom Pro Chrome extension, version 2.2.0. WebFreedom Pro provides website accessibility controls, screenshot capture, optical character recognition (OCR), and optional AI assistance. You can use the extension without creating a WebFreedom Pro account.</p>
+  </header>
+
+  <section>
+    <h2>1. Data stored on your device</h2>
+    <p>WebFreedom Pro stores preferences, website hostnames and per-site settings, excluded domains, imported license information, and a random installation code in your Chrome profile. The installation code is used for licenses that are bound to a particular installation.</p>
+    <p>Screenshots, uploaded images, OCR results, and AI responses are processed in memory while you use them. Screenshots, OCR text, and conversations enter saved history when you choose to save them. AI settings and recent request metadata are stored locally. That metadata includes the provider, model, request type, timestamp, status, and usage counts. Saved conversations can contain prompts and answers. WebFreedom Pro uses browser storage and IndexedDB on your device. It has no developer-operated account system, cloud database, or telemetry service.</p>
+  </section>
+
+  <section>
+    <h2>2. Website access and Chrome permissions</h2>
+    <ul>
+      <li><strong>Side panel and storage</strong> display the tools and store your local settings and data.</li>
+      <li><strong>Active tab</strong> gives Chrome temporary access to the tab when you invoke the extension, including authorization for a screenshot you request.</li>
+      <li><strong>Scripting and optional website access</strong> apply Page Unlock controls on websites you approve. The extension reads selected page text when you explicitly request it on an approved site. Clipboard tools support browser copy, cut, and paste and write to the clipboard at your request. They do not monitor or read your clipboard in the background.</li>
+      <li><strong>Optional tab detection</strong> shares the active tab address when you switch tabs. This permission helps the panel show the current website and permission status. You can revoke it in Settings. WebFreedom Pro does not build a browsing history for advertising or tracking.</li>
+      <li><strong>Optional AI provider access</strong> allows requests to the provider endpoint you authorize. The permission for an AI provider does not enable Page Unlock for that site.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>3. Screenshots and OCR</h2>
+    <p>WebFreedom Pro captures a screenshot after you choose a capture action. Cropping, image editing, and English and Hindi OCR run on your device. OCR uses language models bundled with the extension. Capture and OCR do not send images or extracted text to the developer. You can separately choose to send a screenshot, uploaded image, or OCR text with a confirmed AI request.</p>
+  </section>
+
+  <section>
+    <h2>4. Optional AI requests</h2>
+    <p>You can connect a supported AI service using your own API credentials, use a compatible custom endpoint, or configure Ollama on your own computer. Before each request, the extension asks you to confirm the destination and whether the request includes text or an image. Connection tests also ask for confirmation.</p>
+    <p>A confirmed request goes directly to the configured endpoint. Depending on the feature, it can include your question, selected webpage text, OCR text, recent conversation context, or an attached image resized for transmission. The authentication key goes to the configured hosted provider when required. Hosted providers and custom endpoints must use HTTPS. Local Ollama requests go to a loopback address on your device.</p>
+    <p>External providers apply their own privacy, retention, training, and billing terms. Review those terms before sending data, and send sensitive or confidential material only when you are authorized to share it.</p>
+  </section>
+
+  <section>
+    <h2>5. API credentials</h2>
+    <p>By default, your API key is held in trusted extension session storage and clears when the browser session ends. If you choose encrypted storage, the extension keeps an encrypted copy on your device and asks for the passphrase to unlock it after a restart. Keys are tied to the configured provider and endpoint. In <strong>AI Settings</strong>, you can clear the session key or remove the saved credential. Clearing a key from WebFreedom Pro does not revoke it with its provider.</p>
+  </section>
+
+  <section>
+    <h2>6. Payments and licenses</h2>
+    <p>Premium features require a digitally signed license that the extension verifies offline. Customer checkout is disabled in this version. If the publisher enables checkout in a later release, payment processing may take place on an external provider’s site under its own privacy policy.</p>
+  </section>
+
+  <section>
+    <h2>7. Data sharing and Limited Use</h2>
+    <p>WebFreedom Pro uses user data for its disclosed features. It does not sell or rent user data, transfer it to advertisers or data brokers, or use it for creditworthiness or lending. If you confirm an external AI request, the chosen provider receives the data needed for that request.</p>
+    <p>WebFreedom Pro’s use and transfer of information received from Google APIs will adhere to the <a href="https://developer.chrome.com/docs/webstore/program-policies/">Chrome Web Store User Data Policy</a>, including its <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Limited Use requirements</a>.</p>
+  </section>
+
+  <section>
+    <h2>8. Retention, export, and deletion</h2>
+    <p>Saved content remains in your Chrome profile until you delete it or clear extension data. The recent AI request log is limited to 100 entries. Use <strong>History</strong> to delete individual saved items, <strong>AI Settings</strong> to clear credentials and request history, and <strong>Settings → Backup and Restore</strong> to export, restore, or delete supported local data. Backups contain supported saved content and preferences. API keys, license files, and Chrome permission grants stay separate.</p>
+    <p>Factory reset clears extension data and optional permissions from your Chrome profile. Downloaded files remain wherever you saved them. Data already sent to an external service follows that service’s retention and deletion policies.</p>
+  </section>
+
+  <section>
+    <h2>9. Authorized use and policy changes</h2>
+    <p>Use WebFreedom Pro for authorized browsing, accessibility, research, learning, and content assistance. This policy may be updated when the extension’s features, data practices, or applicable requirements change. The effective date appears at the top of this page.</p>
+  </section>
+
+  <section>
+    <h2>10. Contact</h2>
+    <p>For privacy questions, contact the developer through <a href="https://github.com/mitra7277/webfreedom/issues">WebFreedom Pro’s GitHub issue tracker</a>. Issues are public, so share only the details needed to describe your concern.</p>
+    <p>This page is hosted on GitHub Pages. GitHub’s website practices are described in its <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">privacy statement</a>.</p>
+  </section>
+</main>
+</body>
+</html>
