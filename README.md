@@ -1,43 +1,54 @@
 # WebFreedom Pro
 
-A Chrome Manifest V3 side panel for accessible reading, notes, research, clipboard tools and focused work. This repository contains the React and TypeScript extension, the Node/Express API, and a separate role-based dashboard. Local tools work in an unconfigured build. Accounts, AI requests, purchase verification, referrals, and paid entitlements require deployment configuration.
+Chrome side panel for reading, notes, OCR and research, with an optional Express service for account features and sync.
 
-## Run the local build
+[Chrome Web Store](https://chromewebstore.google.com/detail/webfreedom-pro/kpdhijngcknecjofiibflalipoabcehi) · [Local tools](extension/src/local-tools.tsx)
 
-Requires Node.js 22 or later and Chrome 120 or later.
+![WebFreedom Pro interface](docs/webfreedom-pro.webp)
+
+Select text in a tab, open the side panel and save a note without leaving the page. The extension keeps local tools usable even when the account service is unconfigured.
+
+## How it works
+
+- Use the React panel to access reading tools, OCR and notes.
+- Keep local records in IndexedDB and track deletions explicitly during sync.
+- Use a separate Express service for verified accounts, entitlements and cloud features. The administration interface has its own build.
+
+```mermaid
+flowchart TD
+    Tab[Active tab] --> C[Content script]
+    C <--> P[React side panel]
+    P <--> L[(IndexedDB)]
+    P -. Optional sync .-> S[Express API]
+    A[Admin dashboard] --> S
+```
+
+## Run locally
+
+Use Node.js 22.23 or later in the 22.x line and npm. From the repository root run
 
 ```sh
 npm ci
-npm run check
 npm run build
+```
+
+In Chrome 120 or later, open `chrome://extensions`, turn on Developer mode and load `dist/extension`. Open a normal web page and select the toolbar action. Review the site access prompt before granting access.
+
+## Verify the result
+
+```sh
+npm run check
 npm test
 ```
 
-Open `chrome://extensions`, enable Developer mode, and load `dist/extension` as an unpacked extension. Click the toolbar action while on the target website to open the side panel and make that tab available. Choose **Allow site access** from the panel, review Chrome’s prompt, then enable the tools you want to persist for that site. Press Ctrl+K inside the panel to open the command palette. The browser-wide command defaults to Ctrl+Shift+K on Windows/Linux and Command+Shift+K on macOS.
+Save a note locally, close the side panel and reopen it. The [backend tests](tests/backend.test.mjs) use fixtures to cover roles, quotas, repeated webhook events and sync behavior.
 
-For the complete test and release workflow:
+## Code guide
 
-```sh
-npx playwright install chromium --no-shell
-npm run release
-```
+See [local storage](extension/src/data.ts), [OCR](extension/src/ocr.ts), [server](server/app.mjs), [installation](docs/INSTALLATION.md) and [testing](docs/TESTING.md).
 
-The Chromium runner uses the installed Chrome for Testing binary, or one supplied via `CHROMIUM`. The source package includes prebuilt icons. Regenerating icons and store artwork requires Python and Pillow. The packaging script requires `zip` and writes deliverables to `RELEASE_OUTPUT` or `dist/release`.
+## Scope
 
-## Project map
+Cloud sync, online AI and payment processing require separate configuration. The offline walkthrough needs none of those services. See the [operations guide](docs/DEPLOYMENT.md) for their boundaries.
 
-| Path | Responsibility |
-| --- | --- |
-| `extension/src/main.tsx` | Side panel, palette, preferences, and per-site grants |
-| `extension/src/background.ts` | Content script registration, privileged messaging and Pomodoro alarms |
-| `extension/src/content.ts` | Site controls, extraction and reading overlay |
-| `extension/src/data.ts` | IndexedDB library and tombstones |
-| `server/app.mjs` | Verified accounts, entitlements, Stripe checkout, AI quotas, cloud sync and operations |
-| `server/payments.mjs` | Signature-verified webhook event handling, replay protection and fulfillment |
-| `admin/` | Firebase-authenticated administration at `/admin/` |
-| `tests/` | Backend fixtures and real Chromium extension tests |
-| `docs/` | Deployment, QA, store listing and policy material |
-
-## Deploy the online services
-
-Follow [deployment and operations](docs/DEPLOYMENT.md) for Firebase, Stripe, Gemini or an OpenAI-compatible provider, extension CORS, roles, and the pre-release staging checks. See [installation](docs/INSTALLATION.md) and the [test report](docs/TESTING.md) for scope and browser limitations.
+[Earlier build and maintenance notes](https://github.com/mitra7277/webfreedom/blob/9937aa098fc716e8afdfc61f6f542ef5b2117797/README.md)
